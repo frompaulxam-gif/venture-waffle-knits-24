@@ -27,8 +27,17 @@ async function readVotes(){
  }
  if(!Array.isArray(db?.submissions))throw Error('Invalid ballot');
  let rows=await Promise.all(db.submissions.map(async x=>JSON.parse(str(await openBytes(Uint8Array.from(atob(x),v=>v.charCodeAt(0)),'vote')))));
- if(!rows.every(r=>typeof r?.name==='string'&&r.ids?.join()===model.arr.map(t=>t.id).join()&&Array.isArray(r.answers)&&/^[KFX-]{4}$/.test(r.answers.join(''))&&r.notes&&typeof r.ts==='string'&&(!r.raw||(Array.isArray(r.raw)&&r.raw.length===4&&r.raw.every(x=>['K','F','X','-'].includes(x))))))throw Error('Invalid submission');
- return {db,rows}
+ return {db,rows:rows.map(expand)};
+}
+// B25–28 retain their original order. New looks start open. Old ciphertext is left untouched.
+function expand(r){
+ const ids=model.arr.map(t=>t.id),n=r?.ids?.length;
+ const valid=a=>Array.isArray(a)&&a.length===n&&a.every(x=>['K','F','X','-'].includes(x));
+ if(![4,ids.length].includes(n)||r.ids.join()!==ids.slice(0,n).join()||
+  typeof r.name!=='string'||typeof r.ts!=='string'||!r.notes||!valid(r.answers)||(r.raw&&!valid(r.raw)))throw Error('Invalid submission');
+ if(n===ids.length)return r;
+ const more=Array(ids.length-n).fill('-');
+ return {...r,ids,answers:r.answers.concat(more),...(r.raw?{raw:r.raw.concat(more)}:{}),originalCount:n};
 }
 const reviewer=r=>r.name.trim().toLowerCase()||'anonymous';
 const hasFeedback=r=>r.answers.some(v=>v!=='-')||!!r.overall?.trim()||r.ids.some(id=>r.notes[id]?.trim());
@@ -95,8 +104,10 @@ async function submit(row,prior){
  if(!again.db.submissions.includes(sealed)||!prior.db.submissions.every(x=>again.db.submissions.includes(x))||!sameEdit(row,saved))throw Error('Unconfirmed');
  return saved;
 }
+const previews=new Map();
 async function photo(item,crop){
- let b=await binary(item.media),img=new Image();item.web=URL.createObjectURL(new Blob([b],{type:'image/png'}));img.src=item.web;await img.decode();
+ if(!previews.has(item.media))previews.set(item.media,binary(item.media).then(b=>URL.createObjectURL(new Blob([b],{type:'image/png'}))));
+ let img=new Image();item.web=await previews.get(item.media);img.src=item.web;await img.decode();
  let canvas=document.createElement('canvas');canvas.width=crop.width;canvas.height=crop.height;
  canvas.getContext('2d').drawImage(img,-crop.left,-crop.top);
  let detail=await new Promise(ok=>canvas.toBlob(ok,'image/png'));canvas.width=1;canvas.height=1;
@@ -108,6 +119,11 @@ async function start(){
  try{
  key=await crypto.subtle.importKey('raw',Uint8Array.from(secret.match(/../g),v=>parseInt(v,16)),'AES-GCM',false,['encrypt','decrypt']);
  model=JSON.parse(str(await binary('index')));
+ model.G={logos:'Larger chest logos',...model.G};
+ for(const [i,v] of model.arr.slice(0,2).entries())model.arr.push({
+  ...v,id:'B'+(29+i),prior:v.id,parent:{media:v.media},media:'r'+i,uncropped:'t'+i,
+  round:'logos',label:'Larger logo',crop:{left:i?220:250,top:392,width:448,height:280}
+ });
  if(sandbox!==null){
   // Test data cannot read or write the live store or its browser drafts.
   if(!/^[a-f0-9]{32}$/.test(sandbox)||loc)throw Error('Invalid sandbox');
@@ -119,7 +135,7 @@ async function start(){
  let count=0,queue=model.arr.slice();
  await Promise.all([0,1].map(async()=>{while(queue.length){
  let s=queue.shift();[s.beforeCrop,s.afterCrop]=await Promise.all([photo(s.parent,s.crop),photo(s,s.crop)]);
- locked.querySelector('p').textContent='Opening comparisons · '+(++count)+' of 4'
+ locked.querySelector('p').textContent='Opening comparisons · '+(++count)+' of '+model.arr.length
  }}))
  }
  await app();locked.hidden=true;wrap.hidden=false;
@@ -142,6 +158,7 @@ function read(k,f){
  if(!value)return f;
  try{
   const v=JSON.parse(value);
+  if(k===K&&v?.sync?.base)v.sync.base=expand(v.sync.base);
   if(k===K&&(!v?.answers||!v.notes||typeof v.overall!=='string'||typeof v.name!=='string'))throw Error('Invalid draft');
   return v;
  }catch{
@@ -151,10 +168,11 @@ function read(k,f){
 }
 function write(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{$('alert').textContent='Storage unavailable. Use Copy answers before leaving.';return false}}
 const draft=read(K,null),state=draft||{answers:{},notes:{},name:'',overall:''},seed=new URLSearchParams(location.hash.slice(1)).get('votes');
-if(!results&&!draft&&seed?.length===items.length&&/^[KFX-]+$/.test(seed)){items.forEach((s,i)=>state.answers[s.id]=seed[i])}
+if(!results&&!draft&&[4,items.length].includes(seed?.length)&&/^[KFX-]+$/.test(seed)){items.forEach((s,i)=>state.answers[s.id]=seed[i]||'-')}
 const verdict=id=>state.notes[id]?.trim()&&state.answers[id]!=='X'?'F':state.answers[id]||'-',title=s=>[s.id,model.G[s.round],s.group,s.label].join(' / '),keyOrder=items.map(t=>t.id),link=(p,name,href,blank=false)=>{let a=make(p,'a',name);a.href=href;if(blank){a.target='_blank';a.rel='noopener'}return a};
+const changes=items.filter(s=>s.round==='logos');
 function refresh(){
- let total=items.filter(s=>verdict(s.id)!=='-').length;$('count').textContent=total+' / '+items.length;$('next').disabled=total===items.length;
+ let total=changes.filter(s=>verdict(s.id)!=='-').length;$('count').textContent=total+' / '+changes.length+' new';$('next').disabled=total===changes.length;
  for(let b of g.querySelectorAll('[data-v]'))b.setAttribute('aria-pressed',verdict(b.closest('figure').dataset.item)===b.dataset.v);
  for(let e of g.querySelectorAll('[data-count]')){let list=items.filter(s=>s.round===e.dataset.count);e.textContent=list.filter(s=>verdict(s.id)!=='-').length+' / '+list.length+' rated'}
 }
@@ -343,12 +361,16 @@ function card(grid,s,custom){
 let details=false;
 function display(){
  for(let [round,name] of Object.entries(model.G)){
- let sec=make(g,'section');sec.id=round;let titleBox=make(sec,'div','','row title');make(titleBox,round==='front'?'h1':'h2',name);
+ if(round==='front'){
+  const earlier=make(g,'details');earlier.id='earlier';make(earlier,'summary','Previous review · B25–B28');
+ }
+ let sec=make(round==='logos'?g:$('earlier'),'section');sec.id=round;let titleBox=make(sec,'div','','row title');make(titleBox,round==='logos'?'h1':'h2',name);
+ if(round==='logos')make(sec,'p','Compare the two new fronts. The backs are unchanged.','intro');
  let stat=make(titleBox,'span','','muted');stat.dataset.count=round;
  for(let s of items.filter(t=>t.round===round)){
  let grp=make(sec,'div','','group'),line=make(grp,'div','','line');grp.id='pair-'+s.id;make(line,'h3',s.group);
  make(line,'span',s.prior+'  /  '+s.id,'muted');
- let grid=make(grp,'div','','grid pair'),f=make(grid,'figure'),before={...s,...s.parent,label:'Earlier fit'};
+ let grid=make(grp,'div','','grid pair'),f=make(grid,'figure'),before={...s,...s.parent,id:s.prior,label:s.round==='logos'?'Original logo':'Earlier fit'};
  let photo=link(f,'',url(before),true);photo.className='photo';let im=make(photo,'img');im.alt=title(before);im.width=s.width;im.height=s.height;im.src=url(before);
  let cap=make(f,'figcaption'),row=make(cap,'div','','row');make(row,'b',before.label);let files=make(row,'div','','meta');
  let zoom=make(files,'button','Zoom','zoom');zoom.onclick=()=>showPic(details?{...before,...s.beforeCrop}:before);
@@ -370,7 +392,7 @@ function go(hash,replace=false){
  let u=new URL(location.href);let hh=new URLSearchParams(u.hash.slice(1));hh.set('view',hash);u.hash=hh.toString();try{history[replace?'replaceState':'pushState'](null,'',u)}catch{}
  navigate(hash)
 }
-function navigate(hash){if(!hash)window.scrollTo(0,0);else $(hash)?.scrollIntoView({block:'start'})}
+function navigate(hash){if($(hash)?.closest('#earlier'))$('earlier').open=true;if(!hash)window.scrollTo(0,0);else $(hash)?.scrollIntoView({block:'start'})}
 const dialog=document.querySelector('dialog'),canvas=document.querySelector('.canvas'),big=$('large');
 function zoom(x=.5,y=.5){let native=canvas.classList.toggle('native');$('zoom').textContent=native?'Fit':'100%';canvas.scrollTo(x*big.clientWidth-canvas.clientWidth/2,y*big.clientHeight-canvas.clientHeight/2)}
 $('zoom').onclick=()=>zoom();big.onclick=e=>{let b=big.getBoundingClientRect();zoom((e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height)};$('close').onclick=()=>dialog.close();dialog.onclose=()=>big.removeAttribute('src');
@@ -382,9 +404,9 @@ async function saved(){
    const draftLine=make(g,'p','This browser has a different draft. ','intro');
    link(draftLine,'Open draft to sync',reviewHref+'&view=notes');
  }else if(!rows.length)make(g,'p','Open the review in the browser you used. Any unsent draft will sync automatically.','intro');
- function draw(r,parent){let sec=make(parent,'section');make(sec,'h2',r.name);make(sec,'small',new Date(r.ts).toLocaleString('en-GB'));make(sec,'h3',['K','F','X','-'].map(k=>words[k]+' '+r.answers.filter(v=>v===k).length).join(' · '));
+ function draw(r,parent){let sec=make(parent,'section');make(sec,'h2',r.name);make(sec,'small',new Date(r.ts).toLocaleString('en-GB'));make(sec,'h3',['K','F','X','-'].map(k=>words[k]+' '+r.answers.slice(0,r.originalCount||r.ids.length).filter(v=>v===k).length).join(' · '));
  if(r.overall)make(sec,'p',r.overall,'overall');let tab=make(sec,'table'),tr=make(tab,'tr');for(let h of ['Image','Choice','Note'])make(tr,'th',h);
- r.ids.forEach((id,i)=>{let s=byId.get(id);if(!s)return;let row=make(tab,'tr');link(make(row,'td'),title(s),reviewHref+'&view=pair-'+id);make(row,'td',words[r.answers[i]]);make(row,'td',r.notes[id]||'')})
+ r.ids.slice(0,r.originalCount||r.ids.length).forEach((id,i)=>{let s=byId.get(id);if(!s)return;let row=make(tab,'tr');link(make(row,'td'),title(s),reviewHref+'&view=pair-'+id);make(row,'td',words[r.answers[i]]);make(row,'td',r.notes[id]||'')})
  }
  for(const r of latest)draw(r,g);
  let older=rows.filter(r=>!latest.includes(r));
@@ -392,12 +414,12 @@ async function saved(){
 }
 function init(){
  let menu=$('menu'),last='';
- for(let s of items){if(s.round!==last){make(menu,'b',model.G[s.round]);last=s.round}link(menu,s.group+' · Compare','#pair-'+s.id);link(menu,s.group+' · Earlier',url(s.parent),true);link(menu,s.group+' · Baggy',url(s),true);let m=make(menu,'button',s.group+' · Master','link');m.onclick=()=>document.querySelector('#img-'+s.id+' button.link').click()}
+ for(let s of [...changes,...items.filter(x=>x.round!=='logos')]){if(s.round!==last){make(menu,'b',model.G[s.round]);last=s.round}link(menu,s.group+' · Compare','#pair-'+s.id);link(menu,s.group+' · '+s.prior,url(s.parent),true);link(menu,s.group+' · '+s.id,url(s),true);let m=make(menu,'button',s.group+' · Master','link');m.onclick=()=>document.querySelector('#img-'+s.id+' button.link').click()}
   document.addEventListener('click',e=>{let a=e.target.closest('a[href^="#"]');if(a&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();go(a.hash.slice(1))}if(!e.target.closest('#files summary'))$('files').open=false});
- for(const id of ['all','compare'])$(id).onclick=()=>{fit(id==='compare');write(K+':detail',details)};$('next').onclick=()=>{let s=items.find(t=>verdict(t.id)==='-');if(s)go('pair-'+s.id)};
+ for(const id of ['all','compare'])$(id).onclick=()=>{fit(id==='compare');write(K+':detail',details)};$('next').onclick=()=>{let s=changes.find(t=>verdict(t.id)==='-');if(s)go('pair-'+s.id)};
  window.addEventListener('popstate',()=>navigate(new URLSearchParams(location.hash.slice(1)).get('view')));
  for(let input of ['name','overall']){$(input).value=state[input];$(input).oninput=()=>{state[input]=$(input).value;persist(true)}}
- $('copy').onclick=async()=>{let r=entry(),t=['Venture Archives · Waffle knits · Baggy trousers',r.name,...items.filter(s=>verdict(s.id)!=='-'||r.notes[s.id]).map(s=>title(s)+' · '+words[verdict(s.id)]+(r.notes[s.id]?' · '+r.notes[s.id]:'')),r.overall].join('\n');
+ $('copy').onclick=async()=>{let r=entry(),t=['Venture Archives · Waffle knits · Review 24',r.name,...items.filter(s=>verdict(s.id)!=='-'||r.notes[s.id]).map(s=>title(s)+' · '+words[verdict(s.id)]+(r.notes[s.id]?' · '+r.notes[s.id]:'')),r.overall].join('\n');
  try{await navigator.clipboard.writeText(t);$('notice').textContent='Answers copied.';$('manual').hidden=true}catch{$('manual').value=t;$('manual').hidden=false;$('manual').select();$('notice').textContent='Copy the selected text below.'}};
  display();
  autosave();requestAnimationFrame(()=>navigate(new URLSearchParams(location.hash.slice(1)).get('view')))
