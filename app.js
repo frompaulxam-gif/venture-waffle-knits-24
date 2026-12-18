@@ -27,17 +27,30 @@ async function readVotes(){
  if(!rows.every(r=>typeof r?.name==='string'&&r.ids?.join()===model.arr.map(t=>t.id).join()&&Array.isArray(r.answers)&&/^[KFX-]{4}$/.test(r.answers.join(''))&&r.notes&&typeof r.ts==='string'))throw Error('Invalid submission');
  return {db,rows}
 }
+const reviewer=r=>r.name.trim().toLowerCase();
+const hasFeedback=r=>r.answers.some(v=>v!=='-')||!!r.overall?.trim()||r.ids.some(id=>r.notes[id]?.trim());
+const sameFeedback=(a,b)=>!!b&&reviewer(a)===reviewer(b)&&a.ids.join()===b.ids.join()&&
+ a.answers.join()===b.answers.join()&&(a.overall||'')===(b.overall||'')&&a.ids.every(i=>(a.notes[i]||'')===(b.notes[i]||''));
+function currentRows(rows){
+ const seen=new Set();
+ return rows.filter(r=>{let k=reviewer(r);if(seen.has(k))return false;seen.add(k);return true});
+}
 async function submit(row){
- const {db,rows}=await readVotes(),low=x=>x.name.trim().toLowerCase();
- const keep=(_,i)=>low(rows[i])!==low(row),prior=rows.filter(keep);
- db.submissions=db.submissions.filter(keep);db.submissions.unshift(await seal(row));
+ if(!hasFeedback(row))return;
+ const {db,rows}=await readVotes();
+ const previous=rows.find(x=>reviewer(x)===reviewer(row));
+ if(sameFeedback(row,previous))return previous;
+ // Keep the earlier encrypted entries. Only the newest revision per reviewer counts.
+ db.submissions.unshift(await seal(row));
  if(loc)localStorage.setItem('waffle24:testing',JSON.stringify(db));
  else {
  let ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),20000);
  try{await fetch(model.store,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(db),signal:ctrl.signal,referrerPolicy:'no-referrer'})}catch{}finally{clearTimeout(timer)}
  }
  let again=await readVotes();
- if(![row,...prior].every(r=>again.rows.some(t=>JSON.stringify(t)===JSON.stringify(r))))throw Error('Unconfirmed')
+ if(!db.submissions.every(x=>again.db.submissions.includes(x))||
+  !sameFeedback(row,again.rows.find(x=>reviewer(x)===reviewer(row))))throw Error('Unconfirmed')
+ return row
 }
 async function photo(item,crop){
  let b=await binary(item.media),img=new Image();item.web=URL.createObjectURL(new Blob([b],{type:'image/png'}));img.src=item.web;await img.decode();
@@ -82,9 +95,27 @@ const verdict=id=>state.notes[id]?.trim()&&state.answers[id]!=='X'?'F':state.ans
 function refresh(){
  let total=items.filter(s=>verdict(s.id)!=='-').length;$('count').textContent=total+' / '+items.length;$('next').disabled=total===items.length;
  for(let b of g.querySelectorAll('[data-v]'))b.setAttribute('aria-pressed',verdict(b.closest('figure').dataset.item)===b.dataset.v);
- for(let e of g.querySelectorAll('[data-count]')){let list=items.filter(s=>s.round===e.dataset.count);e.textContent=list.filter(s=>verdict(s.id)!=='-').length+' / '+list.length+' reviewed'}
+ for(let e of g.querySelectorAll('[data-count]')){let list=items.filter(s=>s.round===e.dataset.count);e.textContent=list.filter(s=>verdict(s.id)!=='-').length+' / '+list.length+' rated'}
 }
-function persist(){write(K,state);$('feedback').textContent=$('notice').textContent='';$('manual').hidden=true;let u=new URL(location.href);let hh=new URLSearchParams(u.hash.slice(1));hh.set('votes',keyOrder.map(verdict).join(''));u.hash=hh.toString();try{history.replaceState(null,'',u)}catch{}refresh()}
+const entry=()=>({name:state.name.trim()||'Anonymous',ts:new Date().toISOString(),ids:keyOrder,answers:keyOrder.map(verdict),notes:{...state.notes},overall:state.overall});
+const sends=Array.from(document.querySelectorAll('.save'));
+let confirmed=null,sending=false,checking=false,unknown=false,stored=true;
+function showDelivery(){
+ const row=entry(),any=hasFeedback(row),sent=any&&sameFeedback(row,confirmed);
+ const badge=$('feedback');
+ const text=sending?'Sending…':!stored?'Could not save here. Copy answers before leaving.':
+  unknown?'Delivery unconfirmed. Check Results or copy answers.':
+  checking?'Checking sent answers…':sent?'Sent · Confirmed in Results':
+  any?'Draft on this device · Tap Send answers':'Rate a photo or add a note, then tap Send answers.';
+ badge.textContent=text;
+ badge.dataset.mode=unknown||!stored?'warning':sent?'sent':any?'draft':'empty';
+ for(const b of sends){
+   b.disabled=sending||!any||sent;
+   b.textContent=sending?'Sending…':sent?'Sent':'Send answers';
+ }
+ $('copy').disabled=!any;
+}
+function persist(){stored=write(K,state);$('notice').textContent='';$('manual').hidden=true;let u=new URL(location.href);let hh=new URLSearchParams(u.hash.slice(1));hh.set('votes',keyOrder.map(verdict).join(''));u.hash=hh.toString();try{history.replaceState(null,'',u)}catch{}refresh();showDelivery()}
 function showPic(s){
  let big=$('large'),canvas=big.parentNode;big.src=url(s);big.alt=title(s);$('viewerName').textContent=s.group+' · '+s.label;$('full').href=url(s);$('zoom').textContent='100%';canvas.classList.remove('native');document.querySelector('dialog').showModal();canvas.scrollTo(0,0)
 }
@@ -106,7 +137,7 @@ function card(grid,s,custom){
  let foot=make(cap,'div','','row'),det=make(foot,'details','','caption');det.style.flex='1';make(det,'summary','Note');let n=make(det,'textarea');n.rows=2;n.setAttribute('aria-label','Note for '+title(s));n.value=state.notes[s.id]||'';det.open=!!n.value;
  n.oninput=()=>{state.notes[s.id]=n.value;persist()};
  let meta=make(foot,'div','','meta');meta.style.alignSelf='flex-start';meta.style.paddingTop='7px';if(s.source)link(meta,s.source.file.endsWith('.JPG')?'Camera':'Catalogue',url(s.source),true);
- let dl=link(meta,'Save',url(s));dl.download=s.id+'.png';
+ let dl=link(meta,'Download photo',url(s));dl.download=s.id+'.png';
 }
 let details=false;
 function display(){
@@ -145,10 +176,18 @@ $('zoom').onclick=()=>zoom();big.onclick=e=>{let b=big.getBoundingClientRect();z
 async function saved(){
  $('actions').hidden=$('notes').hidden=true;$('bar').replaceChildren();link($('bar'),'Back to review',reviewHref);let reload=make($('bar'),'button','Refresh','link');reload.onclick=()=>location.reload();g.className='results';make(g,'h1','Sent answers');let rows;try{rows=(await readVotes()).rows}catch{make(g,'p','Could not check answers. Refresh to try again.','intro');return}
  if(!rows.length)make(g,'p','No answers sent yet.','intro');
- for(let r of rows){let sec=make(g,'section');make(sec,'h2',r.name);make(sec,'small',new Date(r.ts).toLocaleString('en-GB'));make(sec,'h3',['K','F','X','-'].map(k=>words[k]+' '+r.answers.filter(v=>v===k).length).join(' · '));
+ const latest=currentRows(rows),local=entry();
+ if(hasFeedback(local)&&!latest.some(r=>sameFeedback(local,r))){
+   const draftLine=make(g,'p','This browser has a different draft. ','intro');
+   link(draftLine,'Check draft before sending',reviewHref+'&view=notes');
+ }else if(!rows.length)make(g,'p','Open this review in the browser where you rated the photos. If your answers are there, tap Send answers.','intro');
+ function draw(r,parent){let sec=make(parent,'section');make(sec,'h2',r.name);make(sec,'small',new Date(r.ts).toLocaleString('en-GB'));make(sec,'h3',['K','F','X','-'].map(k=>words[k]+' '+r.answers.filter(v=>v===k).length).join(' · '));
  if(r.overall)make(sec,'p',r.overall,'overall');let tab=make(sec,'table'),tr=make(tab,'tr');for(let h of ['Image','Choice','Note'])make(tr,'th',h);
  r.ids.forEach((id,i)=>{let s=byId.get(id);if(!s)return;let row=make(tab,'tr');link(make(row,'td'),title(s),reviewHref+'&view=pair-'+id);make(row,'td',words[r.answers[i]]);make(row,'td',r.notes[id]||'')})
  }
+ for(const r of latest)draw(r,g);
+ let older=rows.filter(r=>!latest.includes(r));
+ if(older.length){let history=make(g,'details');make(history,'summary','Earlier answers · excluded from current picks');for(const r of older)draw(r,history)}
 }
 function init(){
  let menu=$('menu'),last='';
@@ -157,17 +196,23 @@ function init(){
  $('all').onclick=()=>fit(false);$('compare').onclick=()=>fit(true);$('next').onclick=()=>{let s=items.find(t=>verdict(t.id)==='-');if(s)go('pair-'+s.id)};
  window.addEventListener('popstate',()=>navigate(new URLSearchParams(location.hash.slice(1)).get('view')));
  for(let input of ['name','overall']){$(input).value=state[input];$(input).oninput=()=>{state[input]=$(input).value;persist()}}
- let entry=()=>({name:state.name.trim()||'Anonymous',ts:new Date().toISOString(),ids:keyOrder,answers:keyOrder.map(verdict),notes:state.notes,overall:state.overall});
- const sends=Array.from(document.querySelectorAll('.save'));
  for(let b of sends)b.onclick=async()=>{
- let r=JSON.parse(JSON.stringify(entry()));sends.forEach(x=>x.disabled=true);$('alert').textContent='';$('feedback').textContent='';$('notice').textContent='Sending…';
- try{await submit(r);let current=entry();current.ts=r.ts;let same=JSON.stringify(current)===JSON.stringify(r);$('feedback').textContent=same?'Sent':'';$('notice').textContent=same?'Answers sent.':'Previous answers sent. Tap Send answers for your latest changes.'}
- catch{$('feedback').textContent='';$('alert').textContent=$('notice').textContent='Could not confirm delivery. Check Results before retrying. Your draft is still here.'}
- finally{sends.forEach(x=>x.disabled=false)}
+ const r=entry();if(sending||!hasFeedback(r)||sameFeedback(r,confirmed))return;
+ sending=true;unknown=false;checking=false;$('notice').textContent='Sending…';showDelivery();
+ try{confirmed=await submit(r);$('notice').textContent=sameFeedback(entry(),confirmed)?'Answers sent.':'Earlier draft sent. Send your latest changes when ready.'}
+ catch{unknown=true;confirmed=null;$('notice').textContent='Check Results before retrying. Use Copy answers to keep a copy.'}
+ finally{sending=false;showDelivery()}
  };
  $('copy').onclick=async()=>{let r=entry(),t=['Venture Archives · Waffle knits · Baggy trousers',r.name,...items.filter(s=>verdict(s.id)!=='-'||r.notes[s.id]).map(s=>title(s)+' · '+words[verdict(s.id)]+(r.notes[s.id]?' · '+r.notes[s.id]:'')),r.overall].join('\n');
  try{await navigator.clipboard.writeText(t);$('notice').textContent='Answers copied.';$('manual').hidden=true}catch{$('manual').value=t;$('manual').hidden=false;$('manual').select();$('notice').textContent='Copy the selected text below.'}};
- display();requestAnimationFrame(()=>navigate(new URLSearchParams(location.hash.slice(1)).get('view')))
+ display();
+ if(hasFeedback(entry())){
+   checking=true;
+   readVotes().then(({rows})=>{if(checking)confirmed=currentRows(rows).find(r=>sameFeedback(entry(),r))||null})
+    .catch(()=>{if(checking)unknown=true})
+    .finally(()=>{checking=false;showDelivery()});
+ }
+ showDelivery();requestAnimationFrame(()=>navigate(new URLSearchParams(location.hash.slice(1)).get('view')))
 }
 if(results)await saved();else init();
 

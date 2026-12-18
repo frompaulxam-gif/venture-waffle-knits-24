@@ -16,21 +16,31 @@ main{max-width:1000px}#notes{max-width:none}#gallery .grid{gap:18px}#gallery .gr
 @media(max-width:600px){.bar nav{justify-content:space-between;gap:10px}.top .count{font-size:12px}.actions{gap:6px}.top .save{padding:8px}.bar nav a{padding:2px 0}.modes button{padding:8px 10px}.grid .pick button{min-height:44px}.menu .panel{max-height:calc(100dvh - 169px)}.grid.pair .meta{line-height:1.9}.top .brand{font-size:15px}#feedback:not(:empty){position:absolute;right:0;top:50px;z-index:5;padding:0 5px;background:#fcfbf8}#feedback:not(:empty)~#count{display:none}.actions .msg{display:none}.actions .msg:not(:empty){position:static;font-size:12px;display:block;padding:0}}@media(max-width:365px){.modes button{padding:7px}.top .brand{font-size:14px}.top .save{font-size:12px}}
 .meta button.link,.menu button.link{font:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px}.menu button.link{display:block;padding:6px 0;text-align:left}
 @media(max-width:600px){#gallery .grid.pair{grid-template-columns:minmax(0,1fr);gap:17px}.grid.pair .row{align-items:center}.grid.pair .row b{width:auto}.grid.pair .photo{max-width:100%}.grid.pair .meta{column-gap:10px;row-gap:3px;line-height:1.7}.grid.pair .pick{min-width:0}.grid.pair .pick button{padding-inline:4px}.links{gap:14px}}
+#feedback.msg{position:static;display:block;color:#5a5750;font-size:13px;line-height:1.4;padding:0 0 9px}
+#feedback.msg:empty{display:none}
+#feedback.msg[data-mode="draft"],#feedback.msg[data-mode="warning"]{color:#884114;font-weight:600}
+#feedback.msg[data-mode="sent"]{color:#185944;font-weight:600}
+.actions[hidden]{display:none}
+.top button.save:disabled,.footer button.save:disabled{opacity:1;color:#575953;background:#efeee9;border-color:#dedbd5}
+header:has([data-mode="sent"]) .save:disabled{background:#e1eee5;color:#17482a;border-color:#6a9376}
+html{scroll-padding-top:152px}
+@media(max-width:770px){html{scroll-padding-top:207px}.menu .panel{max-height:calc(100dvh - 201px)}}
+@media(max-width:600px){#feedback.msg{font-size:12px}.grid .caption{min-width:0}.grid .caption[open]{flex-basis:100%!important}}
 </style></head><body><main id="gate"><h1>Venture Archives</h1><p class="intro">Open the complete review link from Apple Notes.</p><button id="retry" hidden>Try again</button></main><div id="review" hidden>
 <header><div class="wrap">
-<div class="top"><div class="brand">Venture Archives<span>Waffle · 24</span></div><div class="actions" id="actions"><span id="feedback" class="msg" aria-live="polite"></span><span class="count" id="count"></span><button id="next" class="link">Next unrated</button><button class="save">Send answers</button></div></div>
+<div class="top"><div class="brand">Venture Archives<span>Waffle · 24</span></div><div class="actions" id="actions"><span class="count" id="count"></span><button id="next" class="link">Next unrated</button><button class="save">Send answers</button></div></div>
 <div class="bar" id="bar"><nav><a href="#front">Front</a><a href="#back">Back</a><a href="#notes">Notes</a></nav>
 <div class="modes"><button id="all">Full photo</button><button id="compare">Trouser detail</button></div>
 <div class="links"><a data-result href="results.html" id="resultsLink">Results</a><details class="menu" id="files"><summary>Files</summary><div id="menu" class="panel"></div></details></div>
-</div></div></header>
+</div><span id="feedback" role="status" class="msg" aria-live="polite"></span></div></header>
 <main><div class="msg" id="alert" role="alert"></div><div id="gallery"></div>
 <section id="notes"><h2>Review notes</h2>
-<p class="intro">Rate the four new fits. A note flags a photo unless you choose Kill. Clear the note to restore your pick.</p>
+<p class="intro">A note flags a photo unless you choose Kill. Clear the note to restore your pick.</p>
 <label>Overall notes<textarea id="overall" rows="4"></textarea></label><label>Name <span class="muted">(optional)</span><input type="text" id="name" autocomplete="off" maxlength="90"></label>
 <div class="footer"><button class="save">Send answers</button><button id="copy" class="link">Copy answers</button><a data-result href="results.html">Sent answers</a><span class="msg" id="notice" aria-live="polite"></span></div>
 <textarea id="manual" readonly hidden aria-label="Answers to copy" rows="8"></textarea>
-<p class="intro">Drafts stay on this device. Tap Send answers to share. People with the complete link can see submitted answers. Use the same name to update your choices.</p>
+<p class="intro">Drafts stay in this browser. Tap Send answers and wait for Sent. Anyone with the complete link can see sent answers and earlier versions. Use the same name to update your picks.</p>
 
 <p class="intro">The earlier shots were made in Google Flow. The baggy fits use the same shots with an OpenAI ImageGen edit to the trousers. The 4:5 framing shows the waist and upper thighs.</p></section></main>
 <dialog aria-label="Image viewer"><div class="dialogrow"><b id="viewerName"></b><button id="zoom">100%</button><a id="full" target="_blank" rel="noopener">Open</a><button id="close">Close</button></div><div class="canvas"><img id="large" alt=""></div></dialog>
-</div><script src="app.js"></script></body></html>
+</div><script src="app.js?v=24.2"></script></body></html>
