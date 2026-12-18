@@ -187,7 +187,7 @@ let stored=true,active=false,timer,queued=false,retry=0,conflict=null;
 const status=(msg,mode='empty')=>{
  const b=$('feedback');
  b.textContent=(sandbox?'Isolated test · ':'')+msg;b.dataset.mode=mode;
- $('footerStatus').textContent=msg;$('copy').disabled=!hasFeedback(entry());
+ $('footerStatus').textContent=msg;$('copyTop').disabled=$('copy').disabled=!hasFeedback(entry())&&!sync.pending&&!sync.base;
 };
 function cache(){
  state.sync=sync;stored=write(K,state);
@@ -223,7 +223,7 @@ function schedule(delay=0){
 }
 function persist(text=false){
  sync.seq++;sync.rev=uid();sync.pending=true;
- cache();$('notice').textContent='';$('manual').hidden=true;renderEdit();
+ cache();dismissCopy();renderEdit();
  if(conflict){status('Two versions · Check the highlighted differences','warning');schedule(450);return}
  status(stored?'Saving… · Draft on this device':'Saving… · Keep this tab open','draft');
  schedule(text?520:90);
@@ -396,17 +396,72 @@ function navigate(hash){if($(hash)?.closest('#earlier'))$('earlier').open=true;i
 const dialog=document.querySelector('dialog'),canvas=document.querySelector('.canvas'),big=$('large');
 function zoom(x=.5,y=.5){let native=canvas.classList.toggle('native');$('zoom').textContent=native?'Fit':'100%';canvas.scrollTo(x*big.clientWidth-canvas.clientWidth/2,y*big.clientHeight-canvas.clientHeight/2)}
 $('zoom').onclick=()=>zoom();big.onclick=e=>{let b=big.getBoundingClientRect();zoom((e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height)};$('close').onclick=()=>dialog.close();dialog.onclose=()=>big.removeAttribute('src');
+// Format plain text only. Never serialize page URLs, server metadata or encryption material.
+const cleanText=value=>{
+ let text=String(value??'');
+ for(const sensitive of [secret,model.store,sandbox])if(sensitive)text=text.split(sensitive).join('[private]');
+ return text.replace(/(?:[a-z][a-z0-9+.-]*:\/\/|applenotes:|www\.|(?:[\w-]+\.)+(?:com|org|net|io|dev|co\.uk)\/)[^\s<>"']+/gi,'[link removed]')
+  .replace(/(?:^|[?&#\s])(?:k|token|auth|access[_-]?token|api[_-]?key|key|secret|password|sandbox|signature)\s*[:=]\s*[^\s&]+/gi,' [private]')
+  .replace(/\b(?:Bearer\s+\S+|(?:gh[pousr]_|github_pat_|sk-)[a-z0-9_-]{10,}|[a-f0-9]{32,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/gi,'[private]');
+};
+function answerText(rows,mode){
+ const lines=['Venture Archives · ⭐[24] · Black and white waffle knits',mode];
+ for(const r of rows){
+  lines.push('',cleanText(r.name));
+  for(const round of ['logos','front','back']){
+   const entries=[];
+   r.ids.slice(0,r.originalCount||r.ids.length).forEach((id,i)=>{
+    const s=byId.get(id);if(s?.round!==round)return;
+    const score=r.scores?.[id]??r.scores?.[i];
+    const label=[s.id,s.group,round==='back'?'back':'front',s.label].join(' · ');
+    const note=cleanText(r.notes[id]);
+    entries.push(label+' — '+words[r.answers[i]]+(score!=null?' · Score '+cleanText(score):'')+(note?' · '+note:''));
+   });
+   if(entries.length)lines.push('',round==='logos'?'Larger logos · Revised fronts':round==='front'?'Baggy trousers · Original fronts':'Baggy trousers · Backs',...entries);
+  }
+  if(r.overall)lines.push('','Overall notes',cleanText(r.overall));
+ }
+ return lines.join('\n');
+}
+let displayed=[],copyTimer,copyVersion=0;
+function dismissCopy(){
+ clearTimeout(copyTimer);copyVersion++;$('copyTools').hidden=true;$('manual').hidden=true;
+ $('manual').value='';$('copyMessage').textContent='';
+}
+function selectCopy(){
+ const box=$('manual');clearTimeout(copyTimer);
+ $('copyTools').hidden=false;box.hidden=false;
+ $('copyMessage').textContent='Select the text and choose Copy. On iPhone, touch and hold the selection.';
+ box.focus({preventScroll:true});box.select();box.setSelectionRange(0,box.value.length);
+}
+async function copyRows(rows,mode){
+ dismissCopy();
+ const version=copyVersion,text=answerText(rows,mode);
+ $('manual').value=text;
+ try{
+  await navigator.clipboard.writeText(text);
+  if(version!==copyVersion)return;
+  $('copyTools').hidden=false;$('copyMessage').textContent='Answers copied.';
+  copyTimer=setTimeout(dismissCopy,6000);
+ }catch{if(version===copyVersion)selectCopy()}
+}
+$('selectCopy').onclick=selectCopy;$('closeCopy').onclick=dismissCopy;
+$('copyTop').onclick=$('copy').onclick=()=>results?copyRows(displayed,'Saved answers'):
+ copyRows([entry()],sync.pending?'Current draft · Save pending':'Current answers');
+
 async function saved(){
  $('actions').hidden=$('notes').hidden=true;$('bar').replaceChildren();link($('bar'),'Back to review',reviewHref);let reload=make($('bar'),'button','Refresh','link');reload.onclick=()=>location.reload();g.className='results';make(g,'h1','Saved answers');let rows;try{rows=(await readVotes()).rows}catch{make(g,'p','Could not check answers. Refresh to try again.','intro');return}
  if(!rows.length)make(g,'p','No answers saved yet.','intro');
  const latest=currentRows(rows),local=entry();
+ displayed=latest;$('copyTop').disabled=!latest.length;
  if(hasFeedback(local)&&!latest.some(r=>sameFeedback(local,r))){
    const draftLine=make(g,'p','This browser has a different draft. ','intro');
    link(draftLine,'Open draft to sync',reviewHref+'&view=notes');
  }else if(!rows.length)make(g,'p','Open the review in the browser you used. Any unsent draft will sync automatically.','intro');
- function draw(r,parent){let sec=make(parent,'section');make(sec,'h2',r.name);make(sec,'small',new Date(r.ts).toLocaleString('en-GB'));make(sec,'h3',['K','F','X','-'].map(k=>words[k]+' '+r.answers.slice(0,r.originalCount||r.ids.length).filter(v=>v===k).length).join(' · '));
+ function draw(r,parent){let sec=make(parent,'section');make(sec,'h2',r.name);make(sec,'small',new Date(r.ts).toLocaleString('en-GB'));
+ if(parent!==g){const oldCopy=make(sec,'button','Copy this version','link olderCopy');oldCopy.onclick=()=>copyRows([r],'Earlier answers · '+new Date(r.ts).toLocaleString('en-GB'))}make(sec,'h3',['K','F','X','-'].map(k=>words[k]+' '+r.answers.slice(0,r.originalCount||r.ids.length).filter(v=>v===k).length).join(' · '));
  if(r.overall)make(sec,'p',r.overall,'overall');let tab=make(sec,'table'),tr=make(tab,'tr');for(let h of ['Image','Choice','Note'])make(tr,'th',h);
- r.ids.slice(0,r.originalCount||r.ids.length).forEach((id,i)=>{let s=byId.get(id);if(!s)return;let row=make(tab,'tr');link(make(row,'td'),title(s),reviewHref+'&view=pair-'+id);make(row,'td',words[r.answers[i]]);make(row,'td',r.notes[id]||'')})
+ r.ids.slice(0,r.originalCount||r.ids.length).forEach((id,i)=>{let s=byId.get(id);if(!s)return;let row=make(tab,'tr');link(make(row,'td'),title(s),reviewHref+'&view=pair-'+id);let score=r.scores?.[id]??r.scores?.[i];make(row,'td',words[r.answers[i]]+(score!=null?' · Score '+score:''));make(row,'td',r.notes[id]||'')})
  }
  for(const r of latest)draw(r,g);
  let older=rows.filter(r=>!latest.includes(r));
@@ -419,8 +474,6 @@ function init(){
  for(const id of ['all','compare'])$(id).onclick=()=>{fit(id==='compare');write(K+':detail',details)};$('next').onclick=()=>{let s=changes.find(t=>verdict(t.id)==='-');if(s)go('pair-'+s.id)};
  window.addEventListener('popstate',()=>navigate(new URLSearchParams(location.hash.slice(1)).get('view')));
  for(let input of ['name','overall']){$(input).value=state[input];$(input).oninput=()=>{state[input]=$(input).value;persist(true)}}
- $('copy').onclick=async()=>{let r=entry(),t=['Venture Archives · Waffle knits · Review 24',r.name,...items.filter(s=>verdict(s.id)!=='-'||r.notes[s.id]).map(s=>title(s)+' · '+words[verdict(s.id)]+(r.notes[s.id]?' · '+r.notes[s.id]:'')),r.overall].join('\n');
- try{await navigator.clipboard.writeText(t);$('notice').textContent='Answers copied.';$('manual').hidden=true}catch{$('manual').value=t;$('manual').hidden=false;$('manual').select();$('notice').textContent='Copy the selected text below.'}};
  display();
  autosave();requestAnimationFrame(()=>navigate(new URLSearchParams(location.hash.slice(1)).get('view')))
 }

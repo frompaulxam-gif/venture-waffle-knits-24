@@ -29,21 +29,25 @@ html{scroll-padding-top:152px}
 #resolve{max-height:45dvh;overflow:auto;padding:4px 0 12px}#resolve summary{font-weight:600}#differences p{margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}#differences span{display:block}#resolve button{margin:5px 0}.footer{flex-wrap:wrap}#footerStatus{width:100%}
 #earlier{border-block:1px solid #dedbd5;margin:0 0 28px}#earlier>summary{padding:18px 0;font-size:16px;font-weight:600;text-decoration:underline;text-underline-offset:3px}#earlier[open]>summary{margin-bottom:14px}#earlier section:last-child{margin-bottom:24px}
 @media(max-width:990px){.bar nav{gap:13px}}@media(max-width:600px){.bar nav{gap:6px}.links{gap:10px}.modes button{padding:8px 9px}}
+.top{gap:10px}.top .actions{margin-left:auto}#copyTop{font-size:14px;min-height:40px;font-weight:600;color:#174b39;border-color:#9cad9e;background:#f1f6ef;padding:6px 12px;white-space:nowrap}#copyTop:hover{background:#e4eee1}
+#copyTools{border-top:1px solid #dedbd5;padding:8px 0 10px;max-height:46dvh;overflow:auto}#copyTools textarea{height:clamp(90px,23dvh,210px);font-size:16px;width:100%;margin-top:8px}.copyRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.copyRow button{min-height:40px}.copyRow span{font-size:14px;margin-right:auto;color:#185944}.olderCopy{margin-left:12px;text-decoration:underline}
+@media(max-width:620px){.top{gap:6px}#copyTop{font-size:13px;min-height:42px;padding:5px 9px}.top .count{white-space:nowrap}.top .brand{font-size:14px}}
+@media(max-width:350px){.top .count{display:none}}
 </style></head><body><main id="gate"><h1>Venture Archives</h1><p class="intro">Open the complete review link from Apple Notes.</p><button id="retry" hidden>Try again</button></main><div id="review" hidden>
 <header><div class="wrap">
-<div class="top"><div class="brand">Venture Archives<span>Waffle · 24</span></div><div class="actions" id="actions"><span class="count" id="count"></span><button id="next" class="link">Next unrated</button></div></div>
+<div class="top"><div class="brand">Venture Archives<span>Waffle · 24</span></div><div class="actions" id="actions"><span class="count" id="count"></span><button id="next" class="link">Next unrated</button></div><button id="copyTop" disabled>Copy answers</button></div>
 <div class="bar" id="bar"><nav><a href="#logos">Logos</a><a href="#front">Earlier</a><a href="#back">Back</a><a href="#notes">Notes</a></nav>
 <div class="modes"><button id="all">Full photo</button><button id="compare">Detail</button></div>
 <div class="links"><a data-result href="results.html" id="resultsLink">Results</a><details class="menu" id="files"><summary>Files</summary><div id="menu" class="panel"></div></details></div>
-</div><span id="feedback" role="status" class="msg" aria-live="polite"></span><details id="resolve" hidden open><summary>Review differences</summary><div id="differences"></div><button id="useLocal">Keep this device’s changes</button> <button id="useSaved">Keep saved changes</button></details></div></header>
+</div><span id="feedback" role="status" class="msg" aria-live="polite"></span><details id="resolve" hidden open><summary>Review differences</summary><div id="differences"></div><button id="useLocal">Keep this device’s changes</button> <button id="useSaved">Keep saved changes</button></details><div id="copyTools" hidden><div class="copyRow"><span role="status" id="copyMessage" aria-live="polite"></span><button id="selectCopy">Select text</button><button id="closeCopy" aria-label="Close copy panel">Close</button></div><textarea id="manual" readonly hidden aria-label="Answers to copy" rows="8"></textarea></div></div></header>
 <main><div class="msg" id="alert" role="alert"></div><div id="gallery"></div>
 <section id="notes"><h2>Review notes</h2>
 <p class="intro">A note flags a photo unless you choose Kill. Clear the note to restore your pick.</p>
 <label>Overall notes<textarea id="overall" rows="4"></textarea></label><label>Name <span class="muted">(optional)</span><input type="text" id="name" autocomplete="off" maxlength="90"></label>
-<div class="footer"><span class="msg" id="footerStatus"></span><button id="copy" class="link">Copy answers</button><a data-result href="results.html">Saved answers</a><span class="msg" id="notice" aria-live="polite"></span></div>
-<textarea id="manual" readonly hidden aria-label="Answers to copy" rows="8"></textarea>
+<div class="footer"><span class="msg" id="footerStatus"></span><button id="copy" class="link">Copy answers</button><a data-result href="results.html">Saved answers</a></div>
+
 <p class="intro">Changes save automatically. “Saved” means your answers are in Results. If you’re offline, reopen this link in the same browser to finish syncing. Anyone with the complete link can see saved answers and earlier versions.</p>
 
 <p class="intro">B29 and B30 retain the baggy fits from B25 and B26. Both prints are about 35% wider. Detail shows the chest on the new comparisons and trousers on the earlier ones.</p></section></main>
 <dialog aria-label="Image viewer"><div class="dialogrow"><b id="viewerName"></b><button id="zoom">100%</button><a id="full" target="_blank" rel="noopener">Open</a><button id="close">Close</button></div><div class="canvas"><img id="large" alt=""></div></dialog>
-</div><script src="app.js?v=24.4"></script></body></html>
+</div><script src="app.js?v=24.5"></script></body></html>
